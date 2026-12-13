@@ -23,13 +23,41 @@ jobs:
     name: Compile SonOs.app & Package IPA
     runs-on: macos-14
 
+name: Build SonOs iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: "Chế độ build IPA (unsigned cho Sideloadly/AltStore hoặc signed cho App Store/AdHoc)"
+        required: true
+        default: "unsigned"
+        type: choice
+        options:
+          - unsigned
+          - signed
+  push:
+    branches:
+      - main
+    paths:
+      - "ios-sonos/**"
+      - ".github/workflows/build-ios-ipa.yml"
+
+jobs:
+  build-ipa:
+    name: Compile SonOs.app & Package IPA
+    runs-on: macos-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Select latest stable Xcode
+      - name: Select active Xcode
         run: |
-          sudo xcode-select -s /Applications/Xcode_15.4.app/Contents/Developer || true
+          XCODE_PATH=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$XCODE_PATH" ]; then
+            sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
+          fi
           xcodebuild -version
 
       - name: Install XcodeGen
@@ -111,6 +139,17 @@ jobs:
 
           xcodebuild -exportArchive \
             -archivePath build/SonOs.xcarchive \
+            -exportPath build/ipa \
+            -exportOptionsPlist build/ExportOptions.plist
+
+      - name: Upload SonOs IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SonOs-Browser-iOS-0.0.1-IPA
+          path: ios-sonos/build/**/*.ipa
+          if-no-files-found: error
+
+SonOs.xcarchive \
             -exportPath build/ipa \
             -exportOptionsPlist build/ExportOptions.plist
 
