@@ -1,0 +1,45 @@
+name: SonOs
+options:
+  bundleIdPrefix: Os.Son
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "15.4"
+settings:
+  base:
+    PRODUCT_NAME: SonOs
+    PRODUCT_BUNDLE_IDENTIFIER: Os.Son.trinhduyetweb.0.0.1
+    MARKETING_VERSION: "0.0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+targets:
+  SonOs:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: SonOs
+    settings:
+      base:
+        INFOPLIST_FILE: SonOs/Info.plist
+        CODE_SIGN_STYLE: Manual
+        SUPPORTS_MACCATALYST: "NO"
+        GENERATE_INFOPLIST_FILE: "NO"
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
+    entitlements:
+      path: SonOs/SonOs.entitlements
+      properties:
+        com.apple.developer.networking.networkextension:
+          - packet-tunnel-provider
+        com.apple.developer.networking.vpn.api:
+          - allow-vpn
+schemes:
+  SonOs:
+    build:
+      targets:
+        SonOs: all
+    archive:
+      buildConfiguration: Release
