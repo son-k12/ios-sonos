@@ -1,0 +1,122 @@
+name: Build SonOs iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: "Chế độ build IPA (unsigned cho Sideloadly/AltStore hoặc signed cho App Store/AdHoc)"
+        required: true
+        default: "unsigned"
+        type: choice
+        options:
+          - unsigned
+          - signed
+  push:
+    branches:
+      - main
+    paths:
+      - "ios-sonos/**"
+      - ".github/workflows/build-ios-ipa.yml"
+
+jobs:
+  build-ipa:
+    name: Compile SonOs.app & Package IPA
+    runs-on: macos-14
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select latest stable Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_15.4.app/Contents/Developer || true
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode Project from project.yml
+        working-directory: ios-sonos
+        run: xcodegen generate
+
+      - name: Build Unsigned IPA (No Apple Developer Account Needed)
+        if: ${{ github.event.inputs.build_mode != 'signed' }}
+        working-directory: ios-sonos
+        run: |
+          mkdir -p build/Payload
+          xcodebuild clean build \
+            -project SonOs.xcodeproj \
+            -scheme SonOs \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            ONLY_ACTIVE_ARCH=NO
+
+          cp -r build/DerivedData/Build/Products/Release-iphoneos/SonOs.app build/Payload/SonOs.app
+          cd build
+          zip -qry SonOs-Browser-0.0.1-unsigned.ipa Payload
+          ls -lh SonOs-Browser-0.0.1-unsigned.ipa
+
+      - name: Import Signing Certificate & Build Signed IPA
+        if: ${{ github.event.inputs.build_mode == 'signed' }}
+        working-directory: ios-sonos
+        env:
+          IOS_CERT_BASE64: ${{ secrets.IOS_CERT_BASE64 }}
+          IOS_CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
+          IOS_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+        run: |
+          if [ -z "$IOS_CERT_BASE64" ] || [ -z "$IOS_PROVISION_PROFILE_BASE64" ]; then
+            echo "Missing IOS_CERT_BASE64 or IOS_PROVISION_PROFILE_BASE64 secrets."
+            exit 1
+          fi
+
+          KEYCHAIN_PATH=$RUNNER_TEMP/app-signing.keychain-db
+          KEYCHAIN_PASS=$(openssl rand -base64 12)
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+
+          echo "$IOS_CERT_BASE64" | base64 --decode > cert.p12
+          security import cert.p12 -P "$IOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          echo "$IOS_PROVISION_PROFILE_BASE64" | base64 --decode > profile.mobileprovision
+          UUID=$(grep -a -A1 "<key>UUID</key>" profile.mobileprovision | tail -n 1 | sed 's/.*<string>\(.*\)<\/string>.*/\1/')
+          cp profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/"$UUID".mobileprovision
+
+          xcodebuild archive \
+            -project SonOs.xcodeproj \
+            -scheme SonOs \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath build/SonOs.xcarchive \
+            PROVISIONING_PROFILE_SPECIFIER="$UUID"
+
+          cat <<EOF > build/ExportOptions.plist
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>ad-hoc</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+          </dict>
+          </plist>
+          EOF
+
+          xcodebuild -exportArchive \
+            -archivePath build/SonOs.xcarchive \
+            -exportPath build/ipa \
+            -exportOptionsPlist build/ExportOptions.plist
+
+      - name: Upload SonOs IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SonOs-Browser-iOS-0.0.1-IPA
+          path: ios-sonos/build/**/*.ipa
+          if-no-files-found: error
